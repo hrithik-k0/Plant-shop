@@ -1,0 +1,52 @@
+# Three tiers, each on its own network so a tier can only talk to its neighbour:
+#   Presentation : frontend (nginx)                    -> web, app
+#   Application  : product-service, order-service      -> app, data
+#   Data         : db (PostgreSQL)                     -> data
+services:
+  frontend:
+    build: ./frontend
+    ports: ["8080:80"]
+    depends_on: [product-service, order-service]
+    networks: [web, app]
+
+  product-service:
+    build: ./product-service
+    environment:
+      PORT: 4001
+      DATABASE_URL: postgres://postgres:postgres@db:5432/products_db
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [app, data]
+
+  order-service:
+    build: ./order-service
+    environment:
+      PORT: 4002
+      DATABASE_URL: postgres://postgres:postgres@db:5432/orders_db
+      PRODUCT_SERVICE_URL: http://product-service:4001
+    depends_on:
+      db: { condition: service_healthy }
+      product-service: { condition: service_started }
+    networks: [app, data]
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+networks:
+  web:
+  app:
+  data:
+
+volumes:
+  pgdata:
